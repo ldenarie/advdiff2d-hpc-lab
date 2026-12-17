@@ -17,6 +17,12 @@ on:
       threads:
         description: "OMP_NUM_THREADS values for the parallel kernels"
         default: "1 2 3 4"
+      ranks:
+        description: "MPI rank counts, strong scaling on the sizes above (empty: no MPI)"
+        default: "1 2 3 4"
+      weak_sizes:
+        description: "MPI weak scaling: base sizes n, grid n x (n * ranks) (empty: none)"
+        default: "2048"
       baseline:
         description: "Sequential kernel used as the reference for speedups"
         default: "incremental"
@@ -32,6 +38,8 @@ jobs:
       KERNELS: ${{ inputs.kernels }}
       PARALLEL_KERNELS: ${{ inputs.parallel_kernels }}
       THREADS: ${{ inputs.threads }}
+      RANKS: ${{ inputs.ranks }}
+      WEAK_SIZES: ${{ inputs.weak_sizes }}
       BASELINE: ${{ inputs.baseline }}
       REPS: ${{ inputs.reps }}
       # Fixed thread placement, so that runs are comparable: threads are packed
@@ -44,7 +52,8 @@ jobs:
       - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends ninja-build python3-matplotlib
+          sudo apt-get install -y --no-install-recommends ninja-build python3-matplotlib \
+            libopenmpi-dev openmpi-bin
 
       - name: Build (Release, no tests)
         run: |
@@ -56,7 +65,7 @@ jobs:
         run: |
           out_dir=$(bench/run_bench.sh -b build-release -l gha-ubuntu-24.04 \
                       -s "$SIZES" -k "$KERNELS" -p "$PARALLEL_KERNELS" \
-                      -t "$THREADS" -r "$REPS")
+                      -t "$THREADS" -m "$RANKS" -e "$WEAK_SIZES" -r "$REPS")
           echo "out_dir=$out_dir" >> "$GITHUB_OUTPUT"
 
       - name: Plot and summarize
@@ -68,6 +77,15 @@ jobs:
             python3 bench/plot.py threads "$OUT_DIR/raw.csv"
             if [ -n "$BASELINE" ]; then
               python3 bench/plot.py threads "$OUT_DIR/raw.csv" --baseline "$BASELINE"
+            fi
+          fi
+          if [ "$(wc -w <<< "$RANKS")" -gt 1 ]; then
+            python3 bench/plot.py ranks "$OUT_DIR/raw.csv"
+            if [ -n "$BASELINE" ]; then
+              python3 bench/plot.py ranks "$OUT_DIR/raw.csv" --baseline "$BASELINE"
+            fi
+            if [ -n "$WEAK_SIZES" ]; then
+              python3 bench/plot.py weak "$OUT_DIR/raw.csv"
             fi
           fi
           cat "$OUT_DIR"/summary_*.md >> "$GITHUB_STEP_SUMMARY"
